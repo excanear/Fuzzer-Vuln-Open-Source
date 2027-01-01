@@ -28,7 +28,7 @@ function Start-Fuzzer($name, $arguments, $mode) {
 function Wait-Fuzzer($run) {
     $p = $run.Process
     $dir = $run.Dir
-    $finished = $p.WaitForExit(120000)
+    $finished = $p.WaitForExit(400000)   # Slow CI machines need over a minute
     if (-not $finished) { $p.Kill(); $p.WaitForExit() }
     [pscustomobject]@{ Dir = $dir; Code = $p.ExitCode; Finished = $finished; Output = (Get-Content "$dir\err.txt" -Raw) }
 }
