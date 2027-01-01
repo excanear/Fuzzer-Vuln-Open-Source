@@ -1,26 +1,69 @@
 // crash_detector.cpp
 #include "crash_detector.h"
-#include <windows.h>
-#include <fstream>
-#include <sstream>
-#include <algorithm>
+#include "input_scheduler.h"
+#include <cstdio>
 
-bool CrashDetector::detect_crash(DWORD exitCode) {
-    // In Windows, exit codes for exceptions are different
-    // For simplicity, check for common crash codes
-    // Actually, GetExitCodeProcess returns the exit code
-    // For exceptions, it might be the exception code
-    // But for now, assume non-zero is crash
-    return exitCode != 0;
+// Windows reports an unhandled exception as the process exit code.
+CrashDetector::Result CrashDetector::classify(uint32_t exit_code)
+{
+    switch (exit_code)
+    {
+    case 0xC0000135: // DLL not found
+    case 0xC0000139: // Entry point not found in the DLL
+    case 0xC000007B: // 32/64-bit mismatch
+        return Result::CannotStart;
+    case 0xC000013A: // Ctrl+C
+        return Result::Ok;
+    case 0x80000003: // Breakpoint
+    case 0x40000015: // Fatal application exit
+        return Result::Crash;
+    }
+    return (exit_code & 0xF0000000u) == 0xC0000000u ? Result::Crash : Result::Ok;
 }
 
-void CrashDetector::save_crash(const std::vector<uint8_t>& input, const std::string& type) {
-    // Deduplicate based on type
-    if (std::find(seen_crashes_.begin(), seen_crashes_.end(), type) != seen_crashes_.end()) {
-        return;
+std::string CrashDetector::describe(uint32_t exit_code)
+{
+    switch (exit_code)
+    {
+    case 0xC0000005:
+        return "access_violation";
+    case 0xC0000094:
+    case 0xC000008E:
+        return "division_by_zero";
+    case 0xC00000FD:
+        return "stack_overflow";
+    case 0xC000001D:
+        return "invalid_instruction";
+    case 0xC0000096:
+        return "privileged_instruction";
+    case 0xC0000374:
+        return "heap_corruption";
+    case 0xC0000409:
+        return "abort_or_stack_overrun";
+    case 0x80000003:
+        return "breakpoint";
     }
-    seen_crashes_.push_back(type);
+    return "exception";
+}
 
-    std::ofstream file("corpus/crashes/crash_" + type, std::ios::binary);
-    file.write(reinterpret_cast<const char*>(input.data()), input.size());
+CrashDetector::CrashDetector(const std::string &corpus_dir) : corpus_dir_(corpus_dir) {}
+
+bool CrashDetector::save_crash(const std::vector<uint8_t> &input, uint32_t exit_code, uint32_t path_signature)
+{
+    if (!crashes_.insert({exit_code, path_signature}).second)
+        return false;
+    char suffix[32];
+    std::snprintf(suffix, sizeof(suffix), "_%08x_%08x", exit_code, path_signature);
+    write_input_file(corpus_dir_ + "/crashes/crash_" + describe(exit_code) + suffix, input);
+    return true;
+}
+
+bool CrashDetector::save_hang(const std::vector<uint8_t> &input, uint32_t path_signature)
+{
+    if (!hangs_.insert(path_signature).second)
+        return false;
+    char suffix[16];
+    std::snprintf(suffix, sizeof(suffix), "_%08x", path_signature);
+    write_input_file(corpus_dir_ + "/hangs/hang" + suffix, input);
+    return true;
 }

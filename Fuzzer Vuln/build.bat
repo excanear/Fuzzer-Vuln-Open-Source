@@ -1,74 +1,45 @@
 @echo off
-REM Build script using gcc (MinGW) with full path
+setlocal
+cd /d "%~dp0"
 
-set GCC_PATH=C:\Users\Henry\AppData\Local\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.POSIX.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe\mingw64\bin
+REM Uses g++ from PATH. To use another one: set GCC_PATH=C:\mingw64\bin
+if defined GCC_PATH set "PATH=%GCC_PATH%;%PATH%"
 
-echo Building with gcc...
+where g++ >nul 2>&1
+if errorlevel 1 goto no_compiler
 
-REM Create build directory if not exists
+set "CXXFLAGS=-std=c++17 -O2 -Wall -Wextra"
+set "CFLAGS=-O2 -Wall -Wextra"
+set "ENGINE="
+
+echo Building with g++...
 if not exist build mkdir build
 
-REM Compile C++ objects
-"%GCC_PATH%\g++.exe" -std=c++17 -I src\instrumentation -c src\main.cpp -o build\main.o
-"%GCC_PATH%\g++.exe" -std=c++17 -I src\instrumentation -c src\engine\fuzzer_engine.cpp -o build\fuzzer_engine.o
-"%GCC_PATH%\g++.exe" -std=c++17 -I src\instrumentation -c src\engine\input_scheduler.cpp -o build\input_scheduler.o
-"%GCC_PATH%\g++.exe" -std=c++17 -I src\instrumentation -c src\engine\coverage_collector.cpp -o build\coverage_collector.o
-"%GCC_PATH%\g++.exe" -std=c++17 -I src\instrumentation -c src\engine\crash_detector.cpp -o build\crash_detector.o
-"%GCC_PATH%\g++.exe" -std=c++17 -I src\instrumentation -c src\engine\mutator_api.cpp -o build\mutator_api.o
-"%GCC_PATH%\g++.exe" -std=c++17 -I src\instrumentation -c src\ui\text_ui.cpp -o build\text_ui.o
-"%GCC_PATH%\g++.exe" -std=c++17 -I src\instrumentation -c src\ui\gui_ui.cpp -o build\gui_ui.o
+for %%f in (src\instrumentation\instrumentation.c src\mutators\*.c) do call :compile gcc "%%f" c_%%~nf "%CFLAGS%" || goto failed
+for %%f in (src\engine\*.cpp src\ui\*.cpp) do call :compile g++ "%%f" cpp_%%~nf "%CXXFLAGS%" || goto failed
 
-REM Compile C objects
-"%GCC_PATH%\gcc.exe" -I src\instrumentation -c src\mutators\mutator_api.c -o build\mutator_api_c.o
-"%GCC_PATH%\gcc.exe" -I src\instrumentation -c src\mutators\bitflip_mutator.c -o build\bitflip_mutator.o
-"%GCC_PATH%\gcc.exe" -I src\instrumentation -c src\mutators\byteflip_mutator.c -o build\byteflip_mutator.o
-"%GCC_PATH%\gcc.exe" -I src\instrumentation -c src\mutators\arithmetic_mutator.c -o build\arithmetic_mutator.o
-"%GCC_PATH%\gcc.exe" -I src\instrumentation -c src\mutators\dictionary_mutator.c -o build\dictionary_mutator.o
-"%GCC_PATH%\gcc.exe" -I src\instrumentation -c src\mutators\splicing_mutator.c -o build\splicing_mutator.o
-"%GCC_PATH%\gcc.exe" -I src\instrumentation -c src\instrumentation\instrumentation.c -o build\instrumentation.o
+REM -static: the executables run on PCs without MinGW
+g++ %CXXFLAGS% -static -o fuzzer_engine.exe src\main.cpp %ENGINE% || goto failed
+g++ %CXXFLAGS% -static -mwindows -o gui_app.exe src\main_gui.cpp %ENGINE% -lcomctl32 -lcomdlg32 -lole32 || goto failed
+gcc %CFLAGS% -static -o example_target.exe example_target.c build\c_instrumentation.o || goto failed
+gcc %CFLAGS% -fsanitize-coverage=trace-pc -static -o auto_target.exe examples\auto_target.c build\c_instrumentation.o || goto failed
 
-REM Link fuzzer_engine
-"%GCC_PATH%\g++.exe" -o fuzzer_engine.exe ^
-build\main.o ^
-build\fuzzer_engine.o ^
-build\input_scheduler.o ^
-build\coverage_collector.o ^
-build\crash_detector.o ^
-build\mutator_api.o ^
-build\text_ui.o ^
-build\gui_ui.o ^
-build\mutator_api_c.o ^
-build\bitflip_mutator.o ^
-build\byteflip_mutator.o ^
-build\arithmetic_mutator.o ^
-build\dictionary_mutator.o ^
-build\splicing_mutator.o ^
-build\instrumentation.o ^
--lpthread -luser32 -lgdi32
+echo.
+echo Build completed: fuzzer_engine.exe, gui_app.exe, example_target.exe, auto_target.exe
+exit /b 0
 
-REM Compile main_gui
-"%GCC_PATH%\g++.exe" -std=c++17 -I src\instrumentation -c src\main_gui.cpp -o build\main_gui.o
+:compile
+%~1 %~4 -c %2 -o build\%3.o || exit /b 1
+set "ENGINE=%ENGINE% build\%3.o"
+exit /b 0
 
-REM Link gui_app
-"%GCC_PATH%\g++.exe" -mwindows -o gui_app.exe ^
-build\main_gui.o ^
-build\fuzzer_engine.o ^
-build\input_scheduler.o ^
-build\coverage_collector.o ^
-build\crash_detector.o ^
-build\mutator_api.o ^
-build\text_ui.o ^
-build\gui_ui.o ^
-build\mutator_api_c.o ^
-build\bitflip_mutator.o ^
-build\byteflip_mutator.o ^
-build\arithmetic_mutator.o ^
-build\dictionary_mutator.o ^
-build\splicing_mutator.o ^
-build\instrumentation.o ^
--lpthread -luser32 -lgdi32 -lcomctl32 -lole32
+:no_compiler
+echo ERROR: g++ not found.
+echo Install it with:  winget install BrechtSanders.WinLibs.POSIX.UCRT
+echo Then open a new terminal and run build.bat again.
+exit /b 1
 
-REM Compile example_target
-"%GCC_PATH%\gcc.exe" -I src\instrumentation -o example_target.exe example_target.c build\instrumentation.o
-
-echo Build completed!
+:failed
+echo.
+echo ERROR: build failed. See the messages above.
+exit /b 1

@@ -1,39 +1,29 @@
-# Instrumentation (Assembly)
-add_library(instrumentation STATIC
-    instrumentation/coverage_instrumentation.asm
-    instrumentation/instrumentation.c  # If needed for glue
-)
+add_library(instrumentation STATIC instrumentation/instrumentation.c)
 
-# Mutators (C)
-add_library(mutators STATIC
+add_library(engine STATIC
+    engine/config.cpp
+    engine/coverage_collector.cpp
+    engine/crash_detector.cpp
+    engine/fuzzer_engine.cpp
+    engine/input_scheduler.cpp
+    engine/mutator_api.cpp
+    mutators/arithmetic_mutator.c
     mutators/bitflip_mutator.c
     mutators/byteflip_mutator.c
-    mutators/arithmetic_mutator.c
     mutators/dictionary_mutator.c
-    mutators/splicing_mutator.c
     mutators/mutator_api.c
-)
-
-# Engine and UI (C++)
-add_executable(fuzzer_engine
-    main.cpp
-    engine/fuzzer_engine.cpp
-    engine/coverage_collector.cpp
-    engine/input_scheduler.cpp
-    engine/crash_detector.cpp
-    engine/mutator_api.cpp
-    ui/text_ui.cpp
+    mutators/random_byte_mutator.c
+    mutators/splicing_mutator.c
     ui/gui_ui.cpp
+    ui/text_ui.cpp
 )
+target_link_libraries(engine PUBLIC instrumentation user32)
 
-target_link_libraries(fuzzer_engine
-    instrumentation
-    mutators
-    # Add other libraries like pthread, etc.
-)
+add_executable(fuzzer_engine main.cpp)
+target_link_libraries(fuzzer_engine engine)
 
-# Alvo de exemplo para fuzzing. Precisa linkar a lib de instrumentação
-# (usa init_instrumentation/instrument_basic_block) — antes não compilava sozinho.
+add_executable(gui_app WIN32 main_gui.cpp)
+target_link_libraries(gui_app engine comctl32 comdlg32 ole32 shell32)
+
 add_executable(example_target ../example_target.c)
-target_include_directories(example_target PRIVATE instrumentation)
 target_link_libraries(example_target instrumentation)

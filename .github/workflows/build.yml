@@ -1,0 +1,71 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: Fuzzer Vuln
+
+jobs:
+  mingw:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build exactly as in the README
+        shell: cmd
+        run: .\build.bat
+      - name: Tests
+        shell: cmd
+        run: mingw32-make test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FuzzerVuln-windows-x64
+          path: |
+            Fuzzer Vuln/*.exe
+            Fuzzer Vuln/fuzzer_config.ini
+            Fuzzer Vuln/dict.txt
+            Fuzzer Vuln/corpus/seeds
+            LICENSE
+            README.md
+
+  msvc:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build-cmake
+      - run: cmake --build build-cmake --config Release
+      - run: ctest --test-dir build-cmake -C Release --output-on-failure
+
+  # Pushing a tag such as v1.0.0 publishes the executables
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mingw, msvc]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: FuzzerVuln-windows-x64
+          path: package
+      - name: Zip and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir FuzzerVuln
+          cp -r "package/Fuzzer Vuln/." package/LICENSE package/README.md FuzzerVuln/
+          zip -r "FuzzerVuln-$TAG-windows-x64.zip" FuzzerVuln
+          gh release create "$TAG" "FuzzerVuln-$TAG-windows-x64.zip" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes

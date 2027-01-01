@@ -1,123 +1,104 @@
 // gui_ui.cpp
 #include "gui_ui.h"
+#include <future>
 #include <string>
-#include <sstream>
 
-GuiUI::GuiUI() : execs_per_sec_(0), coverage_(0), crashes_(0), corpus_size_(0), total_execs_(0), hwnd_(NULL)
+static const UINT WM_APP_REFRESH = WM_APP + 1;
+static const UINT WM_APP_QUIT = WM_APP + 2;
+
+GuiUI::GuiUI()
 {
-    create_window();
-    ui_thread_ = std::thread([this]()
+    std::promise<void> ready;
+    ui_thread_ = std::thread([this, &ready]()
                              {
+        create_window();
+        ready.set_value();
         MSG msg;
-        while (GetMessage(&msg, NULL, 0, 0)) {
+        while (hwnd_ && GetMessage(&msg, NULL, 0, 0) > 0)
+        {
             TranslateMessage(&msg);
             DispatchMessage(&msg);
         } });
+    ready.get_future().wait();
 }
 
 GuiUI::~GuiUI()
 {
-    if (ui_thread_.joinable())
-    {
-        PostMessage(hwnd_, WM_CLOSE, 0, 0);
-        ui_thread_.join();
-    }
+    if (hwnd_)
+        PostMessage(hwnd_, WM_APP_QUIT, 0, 0);
+    ui_thread_.join();
 }
 
-void GuiUI::update_stats(int execs_per_sec, int coverage, int crashes, int corpus_size, long long total_execs)
+void GuiUI::update_stats(const FuzzStats &stats)
 {
-    execs_per_sec_ = execs_per_sec;
-    coverage_ = coverage;
-    crashes_ = crashes;
-    corpus_size_ = corpus_size;
-    total_execs_ = total_execs;
-    // update_display(); // moved to display()
-}
-
-void GuiUI::run()
-{
-    if (ui_thread_.joinable())
-    {
-        ui_thread_.join();
-    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    stats_ = stats;
 }
 
 void GuiUI::display()
 {
-    update_display();
+    if (hwnd_)
+        PostMessage(hwnd_, WM_APP_REFRESH, 0, 0);
 }
 
 void GuiUI::create_window()
 {
-    WNDCLASS wc = {0};
+    WNDCLASSA wc = {};
     wc.lpfnWndProc = WindowProc;
     wc.hInstance = GetModuleHandle(NULL);
     wc.lpszClassName = "FuzzerGUI";
-    RegisterClass(&wc);
+    wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    RegisterClassA(&wc);
 
-    hwnd_ = CreateWindow("FuzzerGUI", "Fuzzer Stats", WS_OVERLAPPEDWINDOW,
-                         CW_USEDEFAULT, CW_USEDEFAULT, 400, 200,
-                         NULL, NULL, GetModuleHandle(NULL), this);
-
-    hStaticExecs_ = CreateWindow("STATIC", "Execs/sec: 0", WS_VISIBLE | WS_CHILD,
-                                 10, 10, 380, 20, hwnd_, NULL, GetModuleHandle(NULL), NULL);
-    hStaticTotal_ = CreateWindow("STATIC", "Total: 0", WS_VISIBLE | WS_CHILD,
-                                 10, 35, 380, 20, hwnd_, NULL, GetModuleHandle(NULL), NULL);
-    hStaticCoverage_ = CreateWindow("STATIC", "Coverage: 0", WS_VISIBLE | WS_CHILD,
-                                    10, 60, 380, 20, hwnd_, NULL, GetModuleHandle(NULL), NULL);
-    hStaticCrashes_ = CreateWindow("STATIC", "Crashes: 0", WS_VISIBLE | WS_CHILD,
-                                   10, 85, 380, 20, hwnd_, NULL, GetModuleHandle(NULL), NULL);
-    hStaticCorpus_ = CreateWindow("STATIC", "Corpus: 0", WS_VISIBLE | WS_CHILD,
-                                  10, 110, 380, 20, hwnd_, NULL, GetModuleHandle(NULL), NULL);
-
+    hwnd_ = CreateWindowA("FuzzerGUI", "Fuzzer Stats", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+                          400, 220, NULL, NULL, wc.hInstance, this);
+    if (!hwnd_)
+        return;
+    for (int i = 0; i < LINES; ++i)
+        labels_[i] = CreateWindowA("STATIC", "", WS_VISIBLE | WS_CHILD, 10, 10 + 25 * i, 360, 20,
+                                   hwnd_, NULL, wc.hInstance, NULL);
+    refresh_labels();
     ShowWindow(hwnd_, SW_SHOW);
 }
 
-void GuiUI::update_display()
+void GuiUI::refresh_labels()
 {
-    std::stringstream ss;
-    ss << "Execs/sec: " << execs_per_sec_.load();
-    SetWindowText(hStaticExecs_, ss.str().c_str());
-
-    ss.str("");
-    ss << "Total: " << total_execs_.load();
-    SetWindowText(hStaticTotal_, ss.str().c_str());
-
-    ss.str("");
-    ss << "Coverage: " << coverage_.load();
-    SetWindowText(hStaticCoverage_, ss.str().c_str());
-
-    ss.str("");
-    ss << "Crashes: " << crashes_.load();
-    SetWindowText(hStaticCrashes_, ss.str().c_str());
-
-    ss.str("");
-    ss << "Corpus: " << corpus_size_.load();
-    SetWindowText(hStaticCorpus_, ss.str().c_str());
+    FuzzStats s;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        s = stats_;
+    }
+    const std::string lines[LINES] = {
+        "Execs/sec: " + std::to_string(s.execs_per_sec), "Total: " + std::to_string(s.total_execs),
+        "Coverage: " + std::to_string(s.coverage),       "Crashes: " + std::to_string(s.crashes),
+        "Hangs: " + std::to_string(s.hangs),             "Corpus: " + std::to_string(s.corpus_size)};
+    for (int i = 0; i < LINES; ++i)
+        SetWindowTextA(labels_[i], lines[i].c_str());
 }
 
 LRESULT CALLBACK GuiUI::WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
-    GuiUI *pThis = NULL;
     if (uMsg == WM_NCCREATE)
-    {
-        CREATESTRUCT *pCreate = (CREATESTRUCT *)lParam;
-        pThis = (GuiUI *)pCreate->lpCreateParams;
-        SetWindowLongPtr(hwnd, GWLP_USERDATA, (LONG_PTR)pThis);
-    }
-    else
-    {
-        pThis = (GuiUI *)GetWindowLongPtr(hwnd, GWLP_USERDATA);
-    }
+        SetWindowLongPtr(hwnd, GWLP_USERDATA,
+                         reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCT *>(lParam)->lpCreateParams));
+    GuiUI *self = reinterpret_cast<GuiUI *>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
 
-    if (pThis)
+    switch (uMsg)
     {
-        switch (uMsg)
-        {
-        case WM_DESTROY:
-            PostQuitMessage(0);
-            return 0;
-        }
+    case WM_APP_REFRESH:
+        if (self)
+            self->refresh_labels();
+        return 0;
+    case WM_APP_QUIT:
+        DestroyWindow(hwnd);
+        return 0;
+    case WM_CLOSE: // Closing the statistics does not stop the fuzzing
+        ShowWindow(hwnd, SW_MINIMIZE);
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
     }
     return DefWindowProc(hwnd, uMsg, wParam, lParam);
 }

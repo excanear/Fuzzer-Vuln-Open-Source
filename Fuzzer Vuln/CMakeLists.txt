@@ -1,20 +1,16 @@
 cmake_minimum_required(VERSION 3.16)
-project(FuzzerVuln VERSION 1.0.0 LANGUAGES C CXX ASM)
+project(FuzzerVuln VERSION 1.0.0 LANGUAGES C CXX)
 
-# Set C++ standard
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-
-# Enable testing
-enable_testing()
-
-# Add subdirectories
-add_subdirectory(src)
-
-# Add tests (optional — only if the tests/ directory is present)
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
-    add_subdirectory(tests)
+if(NOT WIN32)
+    message(FATAL_ERROR "FuzzerVuln only supports Windows")
 endif()
 
-# Install targets
-install(TARGETS fuzzer_engine DESTINATION bin)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_compile_definitions(NOMINMAX _CRT_SECURE_NO_WARNINGS)
+
+enable_testing()
+add_subdirectory(src)
+add_subdirectory(tests)
+
+install(TARGETS fuzzer_engine gui_app example_target DESTINATION bin)

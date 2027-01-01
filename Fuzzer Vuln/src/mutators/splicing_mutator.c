@@ -3,21 +3,31 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Assume a global corpus for splicing
-// extern input_t *corpus;
-// extern int corpus_size;
+// Joins the start of the input with the end of another corpus entry.
+static void splicing_mutate(input_t *input, void *context)
+{
+    const input_t *other;
+    size_t head, tail;
+    uint8_t *joined;
+    (void)context;
 
-void splicing_mutate(input_t *input, void *context) {
-    if (global_corpus_size < 2) return;
-    int other = rand() % global_corpus_size;
-    input_t *other_input = &global_corpus[other];
-    size_t splice_len = rand() % (other_input->size + 1);
-    size_t new_size = input->size + splice_len;
-    input->data = (uint8_t*)realloc(input->data, new_size);
-    memcpy(input->data + input->size, other_input->data, splice_len);
-    input->size = new_size;
+    if (global_corpus_size < 2)
+        return;
+    other = &global_corpus[fuzz_rand((uint32_t)global_corpus_size)];
+    head = fuzz_rand((uint32_t)input->size + 1);
+    tail = fuzz_rand((uint32_t)other->size + 1);
+    if (head + tail == 0 || head + tail > MAX_INPUT_SIZE)
+        return;
+
+    joined = (uint8_t *)realloc(input->data, head + tail);
+    if (!joined)
+        return;
+    memcpy(joined + head, other->data + other->size - tail, tail);
+    input->data = joined;
+    input->size = head + tail;
 }
 
-void init_splicing_mutator() {
+void init_splicing_mutator(void)
+{
     register_mutator("splicing", splicing_mutate, NULL);
 }
