@@ -15,7 +15,19 @@ Um fuzzer guiado por cobertura para Windows, inspirado no American Fuzzy Lop (AF
 
 ## Instalação
 
-Requisitos: Windows 10/11 (64 bits), Git e o compilador MinGW-w64 (GCC).
+Requer Windows 10/11 (64 bits).
+
+### Opção 1: baixar pronto
+
+1. Baixe o `.zip` da [versão mais recente](https://github.com/excanear/Fuzzer-Vuln-Open-Source/releases/latest)
+2. Extraia e abra um terminal na pasta `FuzzerVuln`
+3. Siga o [uso rápido](#uso-rápido)
+
+Os executáveis não são assinados, então o Windows pode pedir confirmação para abri-los.
+
+### Opção 2: compilar
+
+Necessária para testar os seus programas [com cobertura](#com-cobertura-recomendado). Requer Git e o compilador MinGW-w64 (GCC).
 
 ```powershell
 # 1. Instale o compilador e abra um terminal novo
@@ -116,7 +128,7 @@ int main(int argc, char *argv[]) {
 
 ### Com cobertura (recomendado)
 
-Compile com a instrumentação do GCC e inclua o objeto gerado pelo `build.bat`. Não é preciso mudar o código:
+Compile com a instrumentação do GCC e inclua o objeto gerado pelo `build.bat` (não vem no `.zip`). Não é preciso mudar o código:
 
 ```powershell
 gcc -fsanitize-coverage=trace-pc -o target.exe target.c build\c_instrumentation.o
