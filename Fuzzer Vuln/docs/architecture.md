@@ -1,92 +1,45 @@
-# Detailed Architecture
+# Arquitetura
 
-## Instrumentation Module
+## Fluxo
 
-The instrumentation is implemented in x86_64 assembly for maximum performance and minimal overhead. It inserts coverage tracking code at the beginning of each basic block.
+1. Cada entrada de `seeds/` e `queue/` roda uma vez, sem alteração, para medir a cobertura inicial.
+2. O laço alterna duas fontes de entradas:
+   - **busca sistemática** (`InputScheduler::next_walk`): todos os valores em cada byte das entradas de até 256 bytes, começando pela mais recente;
+   - **mutação aleatória**: uma entrada do corpus com 1, 2 ou 4 mutações. Metade das vezes, uma das 4 mais recentes.
+3. O alvo roda em um processo novo, com o caminho da entrada como argumento.
+4. Se houve cobertura nova e o alvo terminou bem, a entrada vai para o corpus e para `queue/`.
+5. Crashes e estouros de tempo são salvos uma vez por caminho de execução.
+6. A cada 1000 execuções, o corpus em memória fica só com a menor entrada para cada trecho de cobertura.
 
-### Coverage Map
-- 64KB shared memory region
-- Each byte represents hit count for an edge (saturated at 255)
-- Edge hash: (prev_loc >> 1) ^ cur_loc
+## Módulos
 
-### Communication
-- Shared memory via shm_open/mmap
-- Accessible by both fuzzer and target process
+| Módulo | Papel |
+|---|---|
+| `engine/fuzzer_engine` | Laço principal e execução do alvo |
+| `engine/input_scheduler` | Corpus, escolha de entradas e minimização |
+| `engine/coverage_collector` | Interpreta o mapa de cobertura |
+| `engine/crash_detector` | Classifica e salva crashes e travamentos |
+| `engine/config` | `.ini` e variáveis de ambiente |
+| `engine/mutator_api` | Ponte entre o C++ e os mutadores em C |
+| `mutators/` | Mutadores e gerador de números aleatórios |
+| `instrumentation/` | Mapa de cobertura, usado pelo fuzzer e pelo alvo |
+| `ui/` | Estatísticas no console e em janela |
 
-## Mutators Module
+## Cobertura
 
-Modular design allowing easy addition of new mutation strategies.
+O mapa tem 64 KB de memória compartilhada, um byte por aresta. O índice é `(bloco_anterior >> 1) ^ bloco_atual` e o byte conta as passagens, até 255. O fuzzer zera o mapa antes de cada execução.
 
-### API
-- `register_mutator()`: Add new mutator
-- `apply_mutations()`: Randomly apply a mutator to input
+Cada sessão cria um mapa com nome próprio e o informa ao alvo pela variável `FUZZERVULN_SHM`. Assim, vários fuzzers podem rodar ao mesmo tempo. Fora do fuzzer, a instrumentação não faz nada.
 
-### Current Mutators
-- **Bit Flip**: Flips a single bit
-- **Byte Flip**: Inverts a byte
-- **Arithmetic**: Adds/subtracts small integers
-- **Dictionary**: Inserts known interesting strings
-- **Splicing**: Combines parts of different inputs
+As contagens são agrupadas em faixas, como no AFL (1, 2, 3, 4-7, 8-15, 16-31, 32-127, 128+). Passar para outra faixa conta como cobertura nova.
 
-## Engine Module
+O alvo pode ser instrumentado de duas formas:
 
-C++17 implementation with modern idioms.
+- **pelo GCC**: `-fsanitize-coverage=trace-pc` faz o compilador chamar `__sanitizer_cov_trace_pc` em cada bloco básico;
+- **à mão**: chamadas a `instrument_basic_block(id)`.
 
-### Components
-- **FuzzerEngine**: Orchestrates the fuzzing process
-- **InputScheduler**: Manages input queue with prioritization
-- **CoverageCollector**: Tracks coverage and detects new paths
-- **CrashDetector**: Monitors child processes for crashes
-- **MutatorAPI**: C++ wrapper for C mutators
+`coverage_instrumentation.asm` é um rascunho antigo em Assembly. Ele não é compilado nem usado.
 
-### Fuzzing Loop
-1. Select input from queue
-2. Apply mutations
-3. Execute target in child process
-4. Collect coverage and check for crashes
-5. Update queue if new coverage found
+## Interface gráfica
 
-## UI Module
-
-Simple text-based interface displaying real-time statistics.
-
-### Displayed Metrics
-- Executions per second
-- Current coverage (edges hit)
-- Number of unique crashes
-- Corpus size
-
-## Corpus Management
-
-### Directory Structure
-- `seeds/`: Initial inputs
-- `queue/`: Active fuzzing queue
-- `crashes/`: Saved crash inputs
-
-### Minimization
-- Only save inputs that increase coverage
-- Periodic corpus minimization to remove redundant inputs
-
-## Crash Analysis
-
-### Detection
-- Uses waitpid to check child exit status
-- Identifies crash signals (SIGSEGV, SIGILL, SIGABRT)
-
-### Deduplication
-- Based on signal type and crash address
-- Saves input and metadata to crash directory
-
-## Extensibility
-
-### Adding New Mutators
-1. Implement mutator function
-2. Register in `init_mutators()`
-
-### New Architectures
-- Port assembly instrumentation
-- Update shared memory handling
-
-### Sanitizer Integration
-- Hook into crash detection
-- Parse sanitizer output for additional info
+A janela de estatísticas vive em uma thread própria, porque o Windows entrega as mensagens de uma janela à thread que a criou. O botão Stop sinaliza um evento que interrompe até um alvo em execução. A thread do fuzzer termina sozinha e avisa a janela principal.

@@ -1,39 +1,58 @@
+# Alternative to build.bat: mingw32-make [all|test|clean]
 CC = gcc
 CXX = g++
-ASM = nasm
-CFLAGS = -Wall -O2
-CXXFLAGS = -Wall -O2 -std=c++17
-ASMFLAGS = -f elf64
+CFLAGS = -O2 -Wall -Wextra
+CXXFLAGS = -std=c++17 -O2 -Wall -Wextra
+LDFLAGS = -static
 
-# Directories
-SRC_DIR = src
-BUILD_DIR = build
+INSTRUMENTATION = build/c_instrumentation.o
+ENGINE = $(INSTRUMENTATION) \
+	$(patsubst src/mutators/%.c,build/c_%.o,$(wildcard src/mutators/*.c)) \
+	$(patsubst src/engine/%.cpp,build/cpp_%.o,$(wildcard src/engine/*.cpp)) \
+	$(patsubst src/ui/%.cpp,build/cpp_%.o,$(wildcard src/ui/*.cpp))
+HEADERS = $(wildcard src/*/*.h)
+PROGRAMS = fuzzer_engine.exe gui_app.exe example_target.exe auto_target.exe
 
-# Targets
-all: $(BUILD_DIR)/fuzzer_engine
+all: $(PROGRAMS)
 
-$(BUILD_DIR)/fuzzer_engine: $(BUILD_DIR)/main.o $(BUILD_DIR)/fuzzer_engine.o $(BUILD_DIR)/coverage_collector.o $(BUILD_DIR)/input_scheduler.o $(BUILD_DIR)/crash_detector.o $(BUILD_DIR)/mutator_api.o $(BUILD_DIR)/text_ui.o $(BUILD_DIR)/mutator_api_c.o $(BUILD_DIR)/bitflip_mutator.o $(BUILD_DIR)/byteflip_mutator.o $(BUILD_DIR)/arithmetic_mutator.o $(BUILD_DIR)/dictionary_mutator.o $(BUILD_DIR)/splicing_mutator.o $(BUILD_DIR)/instrumentation.o $(BUILD_DIR)/coverage_instrumentation.o
-	$(CXX) $(CXXFLAGS) -o $@ $^ -pthread
+build/stamp:
+	powershell -NoProfile -Command "New-Item -Force -ItemType Directory build | Out-Null; New-Item -Force build/stamp | Out-Null"
 
-$(BUILD_DIR)/%.o: $(SRC_DIR)/engine/%.cpp
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-
-$(BUILD_DIR)/%.o: $(SRC_DIR)/ui/%.cpp
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-
-$(BUILD_DIR)/%.o: $(SRC_DIR)/mutators/%.c
+build/c_%.o: src/instrumentation/%.c $(HEADERS) | build/stamp
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/%.o: $(SRC_DIR)/instrumentation/%.c
+build/c_%.o: src/mutators/%.c $(HEADERS) | build/stamp
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/coverage_instrumentation.o: $(SRC_DIR)/instrumentation/coverage_instrumentation.asm
-	$(ASM) $(ASMFLAGS) $< -o $@
-
-$(BUILD_DIR)/main.o: $(SRC_DIR)/main.cpp
+build/cpp_%.o: src/engine/%.cpp $(HEADERS) | build/stamp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+build/cpp_%.o: src/ui/%.cpp $(HEADERS) | build/stamp
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+fuzzer_engine.exe: src/main.cpp $(ENGINE)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^
+
+gui_app.exe: src/main_gui.cpp $(ENGINE)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -mwindows -o $@ $^ -lcomctl32 -lcomdlg32 -lole32
+
+example_target.exe: example_target.c $(INSTRUMENTATION)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^
+
+auto_target.exe: examples/auto_target.c $(INSTRUMENTATION)
+	$(CC) $(CFLAGS) -fsanitize-coverage=trace-pc $(LDFLAGS) -o $@ $^
+
+build/unit_tests.exe: tests/unit_tests.cpp $(ENGINE)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^
+
+build/test_target.exe: tests/test_target.c | build/stamp
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $<
+
+test: all build/unit_tests.exe build/test_target.exe
+	build/unit_tests.exe
+	powershell -NoProfile -ExecutionPolicy Bypass -File tests/integration.ps1
 
 clean:
-	rm -rf $(BUILD_DIR)/*.o $(BUILD_DIR)/fuzzer_engine
+	powershell -NoProfile -Command "Remove-Item -Recurse -Force -ErrorAction SilentlyContinue build,fuzzer_engine.exe,gui_app.exe,example_target.exe,auto_target.exe; exit 0"
 
-.PHONY: all clean
+.PHONY: all test clean

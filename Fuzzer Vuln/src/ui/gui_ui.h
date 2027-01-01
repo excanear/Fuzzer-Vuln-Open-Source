@@ -3,38 +3,32 @@
 #define GUI_UI_H
 
 #include "ui_base.h"
-#include <atomic>
-#include <windows.h>
+#include <mutex>
 #include <thread>
+#include <windows.h>
 
+// Statistics window. It lives entirely in its own thread, because Windows
+// delivers a window's messages to the thread that created it.
 class GuiUI : public UI
 {
 public:
     GuiUI();
     ~GuiUI();
-    void update_stats(int execs_per_sec, int coverage, int crashes, int corpus_size, long long total_execs) override;
-    void run() override;
+    void update_stats(const FuzzStats &stats) override;
     void display() override;
 
 private:
-    std::atomic<int> execs_per_sec_;
-    std::atomic<int> coverage_;
-    std::atomic<int> crashes_;
-    std::atomic<int> corpus_size_;
-    std::atomic<long long> total_execs_;
+    static const int LINES = 6;
 
-    HWND hwnd_;
-    HWND hStaticExecs_;
-    HWND hStaticTotal_;
-    HWND hStaticCoverage_;
-    HWND hStaticCrashes_;
-    HWND hStaticCorpus_;
-
+    HWND hwnd_ = NULL;
+    HWND labels_[LINES] = {};
+    FuzzStats stats_;
+    std::mutex mutex_;
     std::thread ui_thread_;
 
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
     void create_window();
-    void update_display();
+    void refresh_labels();
 };
 
 #endif

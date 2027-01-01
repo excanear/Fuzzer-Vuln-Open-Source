@@ -1,514 +1,244 @@
-# FuzzerVuln - Advanced Coverage-Guided Fuzzer
+# FuzzerVuln - Coverage-Guided Fuzzer
 
-[![Build Status](https://img.shields.io/badge/build-passing-brightgreen)](https://github.com/yourusername/FuzzerVuln/actions)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![build](https://github.com/excanear/Fuzzer-Vuln-Open-Source/actions/workflows/build.yml/badge.svg)](https://github.com/excanear/Fuzzer-Vuln-Open-Source/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![C++](https://img.shields.io/badge/C%2B%2B-17-blue)](https://en.wikipedia.org/wiki/C%2B%2B17)
-[![Windows](https://img.shields.io/badge/platform-Windows-blue)](https://en.wikipedia.org/wiki/Microsoft_Windows)
+![Windows](https://img.shields.io/badge/platform-Windows-blue)
 
-Um fuzzer avançado guiado por cobertura, inspirado no American Fuzzy Lop (AFL), implementado em C++17, C e x86_64 Assembly. Inclui interface de linha de comando e aplicativo GUI dedicado para facilitar o uso por iniciantes.
+Um fuzzer guiado por cobertura para Windows, inspirado no American Fuzzy Lop (AFL) e escrito em C++17 e C. Ele executa um programa milhares de vezes com entradas modificadas, descobre quais delas alcançam código novo e guarda as que fazem o programa travar ou quebrar.
 
-## 🚀 Visão Geral
+- **Guiado por cobertura**: entradas que alcançam código novo entram no corpus e viram base para as próximas
+- **Busca sistemática e aleatória**: testa cada valor em cada byte e alterna com 6 mutadores
+- **Crashes e travamentos separados**: cada falha é salva uma vez por caminho de execução
+- **Retomável e reproduzível**: continua de onde parou e repete uma sessão com `--seed`
+- **Linha de comando e interface gráfica**
 
-O FuzzerVuln é uma ferramenta profissional de fuzzing que combina técnicas avançadas de mutação, instrumentação de código e análise de cobertura para maximizar a descoberta de bugs e vulnerabilidades. Desenvolvido com arquitetura modular, permite extensibilidade e personalização para diferentes tipos de aplicações.
+## Instalação
 
-### Principais Características
+Requisitos: Windows 10/11 (64 bits), Git e o compilador MinGW-w64 (GCC).
 
-- **Fuzzing Guiado por Cobertura**: Utiliza instrumentação binária para rastrear execução e priorizar inputs que descobrem novos caminhos
-- **Múltiplos Mutadores**: Conjunto abrangente de algoritmos de mutação (bitflip, arithmetic, splicing, dictionary-based)
-- **Detecção Robusta de Crashes**: Identifica e classifica diferentes tipos de falhas
-- **Gerenciamento de Corpus**: Minimização automática e expansão inteligente do conjunto de inputs
-- **Interface em Tempo Real**: Monitoramento visual do progresso com estatísticas detalhadas
-- **Aplicativo GUI**: Interface gráfica intuitiva para configuração e execução sem linha de comando
-- **Arquitetura Modular**: Fácil extensão com novos mutadores e analisadores
-- **Suporte Windows**: Otimizado para ambiente Windows com API nativa
+```powershell
+# 1. Instale o compilador e abra um terminal novo
+winget install BrechtSanders.WinLibs.POSIX.UCRT
 
-## 📋 Tabela de Conteúdo
+# 2. Clone e entre na pasta do projeto
+git clone https://github.com/excanear/Fuzzer-Vuln-Open-Source.git
+cd "Fuzzer-Vuln-Open-Source\Fuzzer Vuln"
 
-- [Instalação](#instalação)
-- [Uso Rápido](#uso-rápido)
-- [Aplicativo GUI](#aplicativo-gui)
-- [Arquitetura](#arquitetura)
-- [Componentes](#componentes)
-- [Como Construir](#como-construir)
-- [Exemplos](#exemplos)
-- [Configuração](#configuração)
-- [Detecção de Crashes](#detecção-de-crashes)
-- [Corpus Management](#corpus-management)
-- [Extensibilidade](#extensibilidade)
-- [Performance](#performance)
-- [Limitações](#limitações)
-- [Contribuição](#contribuição)
-- [Licença](#licença)
-- [Referências](#referências)
-
-## 🛠️ Instalação
-
-### Pré-requisitos
-
-- **Sistema Operacional**: Windows 10/11
-- **Compilador**: MinGW-w64 GCC (versão 15+ recomendada)
-- **Ferramentas**: Git, Make (opcional)
-
-### Dependências
-
-O projeto inclui todas as dependências necessárias. As seguintes DLLs são requeridas em runtime:
-- `libstdc++-6.dll`
-- `libgcc_s_seh-1.dll`
-- `libwinpthread-1.dll`
-
-### Download e Configuração
-
-```bash
-# Clone o repositório
-git clone https://github.com/yourusername/FuzzerVuln.git
-cd FuzzerVuln
-
-# Execute o script de build
+# 3. Compile
 .\build.bat
 ```
 
-Após o build, você terá:
-- `fuzzer_engine.exe`: Versão de linha de comando
-- `gui_app.exe`: Aplicativo GUI dedicado
-- `example_target.exe`: Target de exemplo para teste
+Se o GCC não estiver no PATH, indique a pasta antes de compilar: `$env:GCC_PATH = "C:\mingw64\bin"`.
 
-## 🚀 Uso Rápido
+O build gera:
 
-### Opções de Interface
+| Arquivo | O que é |
+|---|---|
+| `fuzzer_engine.exe` | Fuzzer de linha de comando |
+| `gui_app.exe` | Fuzzer com interface gráfica |
+| `example_target.exe` | Alvo de exemplo, instrumentado à mão |
+| `auto_target.exe` | Alvo de exemplo, instrumentado pelo GCC |
 
-O FuzzerVuln oferece duas formas de uso:
+Os executáveis não dependem das DLLs do MinGW.
 
-1. **Linha de Comando** (`fuzzer_engine.exe`): Para usuários avançados e automação
-2. **Aplicativo GUI** (`gui_app.exe`): Interface gráfica intuitiva para iniciantes
+## Uso rápido
 
-### Comando Básico (Linha de Comando)
+O alvo de exemplo quebra quando a entrada começa com `ABCD`. Partindo de `Hello World`, o fuzzer precisa descobrir isso sozinho:
 
-```bash
-.\fuzzer_engine.exe <target> <corpus_dir> [--timeout <ms>] [--dry-run] [--gui]
+```powershell
+.\fuzzer_engine.exe .\example_target.exe corpus --stop-on-crash
 ```
 
-### Exemplo Simples (Linha de Comando)
-
-```bash
-# Fuzz o exemplo incluído
-.\fuzzer_engine.exe .\example_target.exe corpus --timeout 100
+```
+Random seed: 11 (repeat with --seed)
+Execs/sec: 54 | Total: 1412 | Coverage: 4 | Crashes: 1 | Hangs: 0 | Corpus: 4
+Finished: 1412 executions, 1 crashes, 0 hangs.
 ```
 
-### Saída Esperada (Linha de Comando)
+Os números variam. Costuma levar menos de um minuto. Para confirmar, rode o alvo com a entrada salva:
 
-```
-Instrumentation initialized
-Input: Hello World
-Done
-Instrumentation initialized
-Input: Hello Worôd
-Done
-...
-Execs/sec: 15 | Total: 100 | Coverage: 5 | Crashes: 2 | Corpus: 3
+```powershell
+Get-ChildItem corpus\crashes
+Format-Hex (Get-ChildItem corpus\crashes)[0].FullName
+.\example_target.exe (Get-ChildItem corpus\crashes)[0].FullName
 ```
 
-## 🖥️ Aplicativo GUI
-
-Para usuários que preferem interface gráfica, o FuzzerVuln inclui um aplicativo dedicado (`gui_app.exe`) que não requer conhecimento de linha de comando.
-
-### Como Usar o GUI
-
-1. **Execute o aplicativo**:
-   ```bash
-   .\gui_app.exe
-   ```
-
-2. **Configure os parâmetros**:
-   - **Target Executable**: Clique "Browse" e selecione o programa a ser testado
-   - **Corpus Directory**: Clique "Browse" e selecione a pasta com inputs iniciais
-   - **Timeout (ms)**: Ajuste o tempo limite (padrão: 5000ms)
-   - **Dry Run**: Marque para teste sem execução real
-
-3. **Inicie o fuzzing**:
-   - Clique "Start Fuzzing"
-   - Uma janela de estatísticas aparecerá automaticamente
-   - Monitore o progresso em tempo real
-
-4. **Pare quando quiser**:
-   - Clique "Stop" para interromper
-
-### Vantagens do GUI
-
-- **Intuitivo**: Navegação visual de arquivos e pastas
-- **Seguro**: Validação automática de entradas
-- **Visual**: Estatísticas em tempo real em janela dedicada
-- **Acessível**: Perfeito para iniciantes em fuzzing
-
-### Exemplo de Uso
+## Linha de comando
 
 ```
-1. Execute .\gui_app.exe
-2. Clique "Browse" em "Target Executable" → Selecione example_target.exe
-3. Clique "Browse" em "Corpus Directory" → Selecione pasta corpus/
-4. Clique "Start Fuzzing"
-5. Observe a janela de stats atualizar automaticamente
+fuzzer_engine.exe <target> [corpus_dir] [opções]
 ```
 
-O FuzzerVuln segue uma arquitetura modular inspirada no AFL:
+| Opção | Efeito |
+|---|---|
+| `--timeout <ms>` | Tempo limite por execução (padrão: 5000) |
+| `--max-execs <n>` | Para depois de n execuções (0 = sem limite) |
+| `--stop-on-crash` | Para no primeiro crash |
+| `--seed <n>` | Repete a sequência aleatória de uma sessão anterior |
+| `--config <arquivo>` | Arquivo de configuração (padrão: `fuzzer_config.ini`, se existir) |
+| `--gui` | Mostra as estatísticas em uma janela |
+| `--dry-run` | Gera entradas sem executar o alvo |
 
-```
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   Input Queue   │───▶│   Mutators      │───▶│   Target Exec   │
-│                 │    │                 │    │                 │
-│ - Seed Corpus   │    │ - Bitflip       │    │ - Instrumentation│
-│ - Generated     │    │ - Arithmetic    │    │ - Coverage Map  │
-│ - Prioritized   │    │ - Splicing      │    │ - Crash Detect  │
-└─────────────────┘    └─────────────────┘    └─────────────────┘
-         ▲                       ▲                       │
-         │                       │                       ▼
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│  Corpus Mgmt    │◀───│  Coverage       │◀───│   Statistics    │
-│                 │    │  Analysis       │    │                 │
-│ - Minimization  │    │                 │    │ - Exec/sec      │
-│ - Expansion     │    │ - New Paths     │    │ - Coverage      │
-│ - Deduplication │    │ - Hit Counts    │    │ - Crashes       │
-└─────────────────┘    └─────────────────┘    └─────────────────┘
-```
+Sem limite definido, ele roda até você apertar **Ctrl+C**. Ao rodar de novo com o mesmo corpus, continua de onde parou.
 
-### Fluxo de Execução
+## Interface gráfica
 
-1. **Inicialização**: Carrega corpus inicial e configura instrumentação
-2. **Loop Principal**:
-   - Seleciona input da fila
-   - Aplica mutações
-   - Executa target instrumentado
-   - Coleta cobertura e detecta crashes
-   - Atualiza estatísticas e expande corpus
-3. **Minimização**: Periodicamente reduz corpus duplicado
+1. Execute `.\gui_app.exe`
+2. Em **Target Executable**, escolha o programa a testar
+3. Em **Corpus Directory**, escolha a pasta do corpus
+4. Ajuste o **Timeout** e, se quiser, marque **Dry Run**
+5. Clique em **Start Fuzzing**. As estatísticas abrem em outra janela
+6. Clique em **Stop** para encerrar e ver o resumo
 
-## 🔧 Componentes
+## Testando o seu programa
 
-### Core Engine (`src/engine/`)
-
-- **`fuzzer_engine.cpp`**: Loop principal de fuzzing e orquestração
-- **`input_scheduler.cpp`**: Gerenciamento da fila de inputs
-- **`coverage_collector.cpp`**: Análise de mapa de cobertura
-- **`crash_detector.cpp`**: Detecção e classificação de crashes
-
-### Mutators (`src/mutators/`)
-
-- **`bitflip_mutator.c`**: Inversão de bits individuais
-- **`byteflip_mutator.c`**: Inversão de bytes
-- **`arithmetic_mutator.c`**: Operações aritméticas
-- **`dictionary_mutator.c`**: Injeção de palavras-chave
-- **`splicing_mutator.c`**: Combinação de inputs existentes
-
-### Instrumentation (`src/instrumentation/`)
-
-- **`instrumentation.c`**: Configuração de memória compartilhada
-- **`coverage_instrumentation.asm`**: Instrumentação assembly (não implementada)
-
-### UI (`src/ui/`)
-
-- **`text_ui.cpp`**: Interface de texto em tempo real para linha de comando
-- **`gui_ui.cpp`**: Interface gráfica para monitoramento visual
-- **`ui_base.h`**: Classe base abstrata para interfaces
-- **`main_gui.cpp`**: Aplicativo GUI principal com configuração visual
-
-### API (`src/mutators/mutator_api.c`)
-
-- Sistema de registro de mutadores
-- Interface C para extensibilidade
-
-## 🏭 Como Construir
-
-### Build Automático (Recomendado)
-
-```bash
-# Execute o script de build
-.\build.bat
-```
-
-Este script:
-- Compila todos os arquivos fonte
-- Linka as bibliotecas necessárias
-- Gera `fuzzer_engine.exe`, `gui_app.exe` e `example_target.exe`
-
-### Build Manual
-
-```bash
-# Compilar objetos
-g++ -std=c++17 -I src\instrumentation -c src\main.cpp -o build\main.o
-g++ -std=c++17 -I src\instrumentation -c src\engine\fuzzer_engine.cpp -o build\fuzzer_engine.o
-# ... (outros arquivos)
-
-# Linkar
-g++ -o fuzzer_engine.exe build\*.o -lpthread
-```
-
-### Verificação
-
-```bash
-# Verificar executáveis
-dir *.exe
-# fuzzer_engine.exe  (linha de comando)
-# gui_app.exe        (aplicativo GUI)
-# example_target.exe (target de exemplo)
-```
-
-## 📖 Exemplos
-
-### Fuzzing Básico (Linha de Comando)
-
-```bash
-# Fuzz com timeout padrão (5s)
-.\fuzzer_engine.exe .\my_app.exe corpus
-
-# Fuzz com timeout curto para aplicações rápidas
-.\fuzzer_engine.exe .\my_app.exe corpus --timeout 50
-
-# Modo dry-run (sem execução real)
-.\fuzzer_engine.exe .\my_app.exe corpus --dry-run
-
-# Com interface gráfica de stats
-.\fuzzer_engine.exe .\my_app.exe corpus --gui --timeout 100
-```
-
-### Fuzzing com GUI (Aplicativo Dedicado)
-
-```bash
-# Execute o aplicativo GUI
-.\gui_app.exe
-
-# Interface visual:
-# 1. Selecione target: my_app.exe
-# 2. Selecione corpus: corpus/
-# 3. Timeout: 100ms
-# 4. Clique "Start Fuzzing"
-```
-
-### Preparando Corpus
-
-```
-corpus/
-├── seeds/
-│   ├── input1.txt
-│   ├── input2.bin
-│   └── ...
-└── crashes/
-    └── (gerado automaticamente)
-```
-
-### Exemplo de Target
+O alvo precisa receber o caminho de um arquivo como primeiro argumento, ler esse arquivo e terminar.
 
 ```c
-// target.c - Programa a ser fuzzado
+// target.c
 #include <stdio.h>
-#include <string.h>
 
 int main(int argc, char *argv[]) {
     if (argc < 2) return 0;
-
     FILE *f = fopen(argv[1], "rb");
     if (!f) return 1;
 
-    char buf[100];
+    char buf[100] = {0};
     fread(buf, 1, sizeof(buf), f);
     fclose(f);
 
-    // Potencial vulnerabilidade
-    if (buf[0] == 'A' && buf[1] == 'B' && buf[2] == 'C') {
-        // Crash intencional para teste
-        *(volatile int*)0 = 0;
-    }
-
+    if (buf[0] == 'A' && buf[1] == 'B' && buf[2] == 'C')
+        *(volatile int*)0 = 0; // Crash intencional
     return 0;
 }
 ```
 
-## ⚙️ Configuração
+### Com cobertura (recomendado)
 
-### Arquivo de Configuração
+Compile com a instrumentação do GCC e inclua o objeto gerado pelo `build.bat`. Não é preciso mudar o código:
 
-O fuzzer suporta configuração via `fuzzer_config.ini`:
+```powershell
+gcc -fsanitize-coverage=trace-pc -o target.exe target.c build\c_instrumentation.o
+.\fuzzer_engine.exe .\target.exe meu_corpus
+```
+
+Com outro compilador, marque os blocos à mão com `init_instrumentation()` e `instrument_basic_block(id)`, como em [`example_target.c`](Fuzzer%20Vuln/example_target.c).
+
+### Sem cobertura
+
+Qualquer `.exe` pode ser testado, mas `Coverage` fica em 0 e a busca é cega: o fuzzer não sabe quais entradas chegaram mais longe.
+
+## Corpus
+
+```
+corpus/
+├── seeds/     # Suas entradas iniciais (até 64 KB cada)
+├── queue/     # Entradas que descobriram código novo
+├── crashes/   # Entradas que quebram o alvo
+└── hangs/     # Entradas que estouram o tempo limite
+```
+
+Coloque em `seeds/` exemplos pequenos e válidos do formato que o seu programa lê. Sem nenhum, o fuzzer começa com `Hello World`. As outras pastas são criadas automaticamente.
+
+A cada 1000 execuções, o corpus em memória é reduzido à menor entrada para cada trecho de cobertura. Os arquivos em disco não são apagados.
+
+## Crashes
+
+O Windows informa uma exceção não tratada como código de saída do processo. Códigos de saída comuns, como `1`, não contam como crash.
+
+| Nome do arquivo começa com | Significado |
+|---|---|
+| `crash_access_violation_c0000005` | Acesso inválido à memória |
+| `crash_division_by_zero_c0000094` | Divisão por zero |
+| `crash_stack_overflow_c00000fd` | Estouro de pilha |
+| `crash_invalid_instruction_c000001d` | Instrução inválida |
+| `crash_heap_corruption_c0000374` | Heap corrompido |
+| `crash_abort_or_stack_overrun_c0000409` | `abort()` ou proteção de pilha |
+
+O final do nome identifica o caminho de execução. Sem cobertura, só o primeiro crash de cada tipo é salvo.
+
+## Configuração
+
+O `fuzzer_config.ini` é lido da pasta em que o fuzzer é iniciado:
 
 ```ini
 [General]
 TimeoutMs = 5000
-MaxExecs = 1000000
-
-[Mutators]
-EnableDictionary = true
-DictionaryFile = dict.txt
-
-[UI]
-UpdateInterval = 10
+; 0 = sem limite
+MaxExecs = 0
 ```
 
-### Variáveis de Ambiente
+O [arquivo incluído](Fuzzer%20Vuln/fuzzer_config.ini) mostra todas as opções:
 
-- `FUZZER_CORPUS_DIR`: Diretório padrão do corpus
-- `FUZZER_TIMEOUT`: Timeout padrão em ms
+| Chave | Efeito |
+|---|---|
+| `General.TimeoutMs` | Tempo limite por execução |
+| `General.MaxExecs` | Limite de execuções |
+| `Mutators.EnableDictionary` | Liga o mutador de dicionário |
+| `Mutators.DictionaryFile` | Arquivo com uma palavra por linha |
+| `UI.UpdateInterval` | Execuções entre atualizações da tela |
 
-## 💥 Detecção de Crashes
+Variáveis de ambiente: `FUZZER_CORPUS_DIR` e `FUZZER_TIMEOUT`. A linha de comando tem prioridade, depois as variáveis, depois o `.ini`.
 
-### Tipos de Crashes Detectados
+Um dicionário com as palavras-chave do formato testado ajuda muito. Edite o `dict.txt`.
 
-- **Access Violation**: Tentativa de acesso inválido à memória
-- **Division by Zero**: Divisão por zero
-- **Stack Overflow**: Estouro de pilha
-- **Invalid Instruction**: Instrução inválida
+## Novo mutador
 
-### Salvamento de Crashes
-
-Crashes são salvados em `corpus/crashes/` com nome `crash_<exit_code>`:
-
-```
-corpus/crashes/
-├── crash_3221225477  # Access violation
-├── crash_3221225620  # Stack overflow
-└── ...
-```
-
-### Análise de Crashes
-
-```bash
-# Examinar crash
-hexdump -C corpus/crashes/crash_3221225477
-```
-
-## 📁 Corpus Management
-
-### Estrutura do Corpus
-
-```
-corpus/
-├── seeds/           # Inputs iniciais
-├── queue/           # Inputs gerados (criado automaticamente)
-└── crashes/         # Inputs que causam crashes
-```
-
-### Minimização
-
-O fuzzer automaticamente:
-- Remove inputs duplicados
-- Mantém apenas inputs que descobrem nova cobertura
-- Reduz tamanho do corpus para otimização
-
-### Expansão
-
-- Adiciona inputs que descobrem novos caminhos
-- Prioriza inputs com alta diversidade
-- Mantém equilíbrio entre exploração e exploração
-
-## 🔌 Extensibilidade
-
-### Adicionando Novo Mutador
-
-1. Implemente a função em `src/mutators/`:
+1. Crie `src/mutators/my_mutator.c`:
 
 ```c
-void my_mutator(input_t *input, void *context) {
-    // Lógica de mutação
-    input->data[0] ^= 0xFF;  // Exemplo simples
+#include "mutator_api.h"
+
+static void my_mutate(input_t *input, void *context) {
+    (void)context;
+    if (input->size > 0)
+        input->data[fuzz_rand((uint32_t)input->size)] = 0xFF;
 }
 
-void init_my_mutator() {
-    register_mutator("my_mutator", my_mutator, NULL);
+void init_my_mutator(void) {
+    register_mutator("my_mutator", my_mutate, NULL);
 }
 ```
 
-2. Registre no `mutator_api.c`:
+2. Em `src/mutators/mutator_api.c`, declare `init_my_mutator` e chame-a em `init_mutators`.
+3. Compile de novo. Para o CMake, inclua o arquivo em `src/CMakeLists.txt`.
 
-```c
-extern void init_my_mutator();
+Para mudar o tamanho da entrada, use `input_insert` ou `realloc` em `input->data`.
 
-void init_mutators() {
-    // ... outros
-    init_my_mutator();
-}
+## Desenvolvimento
+
+```powershell
+mingw32-make          # o mesmo que build.bat, só recompila o que mudou
+mingw32-make test     # testes unitários e de ponta a ponta
 ```
 
-### Interface de Mutador
+Também compila com Visual Studio e CMake (sem o `auto_target`, que depende do GCC):
 
-```c
-typedef struct {
-    uint8_t *data;
-    size_t size;
-} input_t;
-
-typedef void (*mutator_func)(input_t *input, void *context);
+```powershell
+cmake -S . -B build-cmake
+cmake --build build-cmake --config Release
+ctest --test-dir build-cmake -C Release
 ```
 
-## ⚡ Performance
+O funcionamento interno está em [docs/architecture.md](Fuzzer%20Vuln/docs/architecture.md).
 
-### Métricas Típicas
+## Limitações
 
-- **Execuções/segundo**: 10-50 (depende do target)
-- **Cobertura**: 50-200 blocos básicos típicos
-- **Uso de Memória**: ~50MB para corpus médio
-- **Uso de CPU**: 80-95% em máquina dedicada
+- Só Windows x86_64
+- Uma execução por vez, e cada uma cria um processo: dezenas de execuções por segundo são normais
+- A entrada é sempre um arquivo; não há suporte a stdin ou rede
+- A cobertura exige recompilar o alvo
+- Caminhos com caracteres fora da página de código do Windows podem não funcionar
 
-### Otimizações
+## Contribuição
 
-- **Memória Compartilhada**: Comunicação eficiente com target
-- **Mutação In-Place**: Minimiza alocações
-- **Timeout Inteligente**: Previne hangs
-- **Corpus Priorizado**: Foca em inputs promissores
+Abra uma issue ou um pull request. Rode `mingw32-make test` antes e inclua testes para o que mudar.
 
-## 🚫 Limitações
+## Licença
 
-- **Plataforma**: Windows only
-- **Arquitetura**: x86_64 only
-- **Target**: Binários compilados (não interpretados)
-- **Cobertura**: Basic block level (não edge-level)
-- **Concorrência**: Single-threaded
-
-### Problemas Conhecidos
-
-- Instrumentação assembly não implementada
-- Suporte limitado a aplicações multi-threaded
-- Detecção de hangs imperfeita
-
-## 🤝 Contribuição
-
-### Como Contribuir
-
-1. Fork o projeto
-2. Crie uma branch para sua feature (`git checkout -b feature/AmazingFeature`)
-3. Commit suas mudanças (`git commit -m 'Add some AmazingFeature'`)
-4. Push para a branch (`git push origin feature/AmazingFeature`)
-5. Abra um Pull Request
-
-### Diretrizes
-
-- Siga o estilo de código existente
-- Adicione testes para novas funcionalidades
-- Atualize documentação
-- Mantenha compatibilidade backward
-
-### Áreas de Interesse
-
-- Implementação de instrumentação assembly
-- Suporte a outras plataformas
-- Melhor detecção de hangs
-- Melhorias na interface gráfica
-- Integração com ferramentas de análise
-- Suporte a múltiplas threads
-
-## 📄 Licença
-
-Este projeto está licenciado sob a MIT License - veja o arquivo [LICENSE](LICENSE) para detalhes.
-
-## 📚 Referências
-
-- [American Fuzzy Lop (AFL)](https://lcamtuf.coredump.cx/afl/)
-- [Fuzzing Book](https://www.fuzzingbook.org/)
-- [Coverage-Guided Fuzzing Survey](https://arxiv.org/abs/1807.07490)
-- [Windows API Documentation](https://docs.microsoft.com/en-us/windows/win32/api/)
-
-## 🙏 Agradecimentos
-
-- Inspirado no trabalho de Michal Zalewski (AFL)
-- Comunidade de security research
-- Contribuidores do projeto
-- Windows API e Win32 documentation para desenvolvimento da interface gráfica
+[MIT](LICENSE)
 
 ---
 
-**Nota**: Este é um projeto educacional e de pesquisa. Use responsávelmente e apenas em sistemas que você tem permissão para testar.
+Projeto educacional e de pesquisa. Use apenas em programas que você tem permissão para testar.

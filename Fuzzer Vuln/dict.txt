@@ -1,0 +1,5 @@
+# One token per line. Use words that your target recognizes.
+admin
+password
+root
+<script>
